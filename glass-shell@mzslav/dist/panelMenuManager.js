@@ -44,7 +44,7 @@ export class PanelMenuManager {
     // Menu actor -> its glass, with the indicator name for the logs.
     _menus = new Map();
     _idleId = 0;
-
+    _marked = new Set();
     constructor(_path, _settings, _logger) {
         this._path = _path;
         this._settings = _settings;
@@ -63,7 +63,7 @@ export class PanelMenuManager {
             watch(box, 'child-removed');
         }
         watch(Main.extensionManager, 'extension-state-changed');
-        for (const key of [...DOCK_MENU_KEYS, 'disabled-extra-menus', ...Object.values(LEGACY_KEYS)])
+        for (const key of [...DOCK_MENU_KEYS, 'disabled-extra-menus', 'shell-style', ...Object.values(LEGACY_KEYS)])
             watch(this._settings, `changed::${key}`);
         this._scheduleScan();
     }
@@ -77,19 +77,19 @@ export class PanelMenuManager {
             return GLib.SOURCE_REMOVE;
         });
     }
-
     _scan() {
         const panel = Main.panel;
-        const { buttons, wanted, detected } = this._discover(panel);
+        const { buttons, wanted, detected, all } = this._discover(panel);
         this._forgetButtons(buttons);
         this._detachUnwanted(wanted);
         this._attachWanted(wanted);
+        this._markSolid(all, wanted);
         detected.sort();
         if (JSON.stringify(detected) !== JSON.stringify(this._settings.get_strv('detected-extra-menus')))
             this._settings.set_strv('detected-extra-menus', detected);
     }
-
     _discover(panel) {
+        const all = new Set();
         const buttons = new Set();
         const wanted = new Map();
         const detected = [];
@@ -110,15 +110,15 @@ export class PanelMenuManager {
                 if (!(menu instanceof PopupMenu.PopupMenu) || reserved.has(menu) || !menu.actor || !menu.box)
                     continue;
                 detected.push(menuName);
+                all.add(menu);
                 const allowed = LEGACY_KEYS[menuName]
                     ? this._settings.get_boolean(LEGACY_KEYS[menuName]) : !disabled.has(menuName);
                 if (enabled && allowed)
                     wanted.set(menu, { name: menuName });
             }
         }
-        return { buttons, wanted, detected };
+        return { buttons, wanted, detected, all };
     }
-
     _watchButton(button) {
         if (this._buttons.has(button))
             return;
@@ -140,7 +140,35 @@ export class PanelMenuManager {
             this._buttons.delete(button);
         }
     }
-
+    // A menu without glass keeps the theme's translucent fill, which is only readable over the blur
+    // behind it. Give it an opaque one instead.
+    _markSolid(all, wanted) {
+        const light = this._settings.get_string('shell-style') !== 'dark'
+            && St.Settings.get().color_scheme !== St.SystemColorScheme.PREFER_DARK;
+        for (const menu of all) {
+            const actor = menu.actor;
+            const solid = !wanted.has(menu);
+            if (solid)
+                actor.add_style_class_name('glass-shell-menu-solid');
+            else
+                actor.remove_style_class_name('glass-shell-menu-solid');
+            if (solid && light)
+                actor.add_style_class_name('glass-shell-menu-solid-light');
+            else
+                actor.remove_style_class_name('glass-shell-menu-solid-light');
+            this._marked.add(menu);
+        }
+    }
+    _unmarkAll() {
+        for (const menu of this._marked) {
+            try {
+                menu.actor?.remove_style_class_name('glass-shell-menu-solid');
+                menu.actor?.remove_style_class_name('glass-shell-menu-solid-light');
+            }
+            catch { /* destroyed with its extension */ }
+        }
+        this._marked.clear();
+    }
     _detachUnwanted(wanted) {
         // Keep existing instances: a new indicator must not close another menu.
         for (const [menu, entry] of this._menus) {
@@ -185,6 +213,7 @@ export class PanelMenuManager {
         for (const { manager } of this._menus.values())
             manager.cleanup();
         this._menus.clear();
+        this._unmarkAll();
         this._settings.set_strv('detected-extra-menus', []);
     }
 }

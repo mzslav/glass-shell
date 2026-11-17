@@ -51,3 +51,17 @@
 /* App grid page arrows: glass circle instead of solid grey. */
 .page-navigation-arrow { background-color: rgba(255, 255, 255, 0.14); }
 .page-navigation-arrow:hover { background-color: rgba(255, 255, 255, 0.22); }
+
+/* Menus Glass Shell does not put glass behind (panel-menu switch off, or this menu unticked in
+ * "detected menus"): the translucent fill from macos.css is only readable over a blur, so
+ * PanelMenuManager marks these and they get an opaque one. */
+.glass-shell-menu-solid .popup-menu-content,
+.glass-shell-menu-solid.popup-menu-content {
+  background-color: #222226 !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+.glass-shell-menu-solid-light .popup-menu-content,
+.glass-shell-menu-solid-light.popup-menu-content {
+  background-color: #fafafb !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+}

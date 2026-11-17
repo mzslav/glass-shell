@@ -44,6 +44,7 @@ export class PanelMenuManager {
   // Menu actor -> its glass, with the indicator name for the logs.
   private _menus = new Map<any, { name: string; manager: UIManager }>();
   private _idleId = 0;
+  private _marked = new Set<any>();
 
   constructor(private _path: string, private _settings: Gio.Settings, private _logger: Logger) {}
 
@@ -59,7 +60,7 @@ export class PanelMenuManager {
       watch(box, 'child-removed');
     }
     watch(Main.extensionManager, 'extension-state-changed');
-    for (const key of [...DOCK_MENU_KEYS, 'disabled-extra-menus', ...Object.values(LEGACY_KEYS)])
+    for (const key of [...DOCK_MENU_KEYS, 'disabled-extra-menus', 'shell-style', ...Object.values(LEGACY_KEYS)])
       watch(this._settings, `changed::${key}`);
     this._scheduleScan();
   }
@@ -75,16 +76,18 @@ export class PanelMenuManager {
 
   private _scan() {
     const panel = Main.panel as any;
-    const { buttons, wanted, detected } = this._discover(panel);
+    const { buttons, wanted, detected, all } = this._discover(panel);
     this._forgetButtons(buttons);
     this._detachUnwanted(wanted);
     this._attachWanted(wanted);
+    this._markSolid(all, wanted);
     detected.sort();
     if (JSON.stringify(detected) !== JSON.stringify(this._settings.get_strv('detected-extra-menus')))
       this._settings.set_strv('detected-extra-menus', detected);
   }
 
-  private _discover(panel: any): { buttons: Set<any>, wanted: Map<any, { name: string }>, detected: string[] } {
+  private _discover(panel: any): { buttons: Set<any>, wanted: Map<any, { name: string }>, detected: string[], all: Set<any> } {
+    const all = new Set<any>();
     const buttons = new Set<any>();
     const wanted = new Map<any, { name: string }>();
     const detected: string[] = [];
@@ -105,12 +108,13 @@ export class PanelMenuManager {
         if (!(menu instanceof PopupMenu.PopupMenu) || reserved.has(menu) || !menu.actor || !menu.box)
           continue;
         detected.push(menuName);
+        all.add(menu);
         const allowed = LEGACY_KEYS[menuName]
           ? this._settings.get_boolean(LEGACY_KEYS[menuName]) : !disabled.has(menuName);
         if (enabled && allowed) wanted.set(menu, { name: menuName });
       }
     }
-    return { buttons, wanted, detected };
+    return { buttons, wanted, detected, all };
   }
 
   private _watchButton(button: any) {
@@ -130,6 +134,32 @@ export class PanelMenuManager {
       for (const id of ids) button.disconnect(id);
       this._buttons.delete(button);
     }
+  }
+
+  // A menu without glass keeps the theme's translucent fill, which is only readable over the blur
+  // behind it. Give it an opaque one instead.
+  private _markSolid(all: Set<any>, wanted: Map<any, unknown>) {
+    const light = this._settings.get_string('shell-style') !== 'dark'
+      && St.Settings.get().color_scheme !== St.SystemColorScheme.PREFER_DARK;
+    for (const menu of all) {
+      const actor = menu.actor as St.Widget;
+      const solid = !wanted.has(menu);
+      if (solid) actor.add_style_class_name('glass-shell-menu-solid');
+      else actor.remove_style_class_name('glass-shell-menu-solid');
+      if (solid && light) actor.add_style_class_name('glass-shell-menu-solid-light');
+      else actor.remove_style_class_name('glass-shell-menu-solid-light');
+      this._marked.add(menu);
+    }
+  }
+
+  private _unmarkAll() {
+    for (const menu of this._marked) {
+      try {
+        menu.actor?.remove_style_class_name('glass-shell-menu-solid');
+        menu.actor?.remove_style_class_name('glass-shell-menu-solid-light');
+      } catch { /* destroyed with its extension */ }
+    }
+    this._marked.clear();
   }
 
   private _detachUnwanted(wanted: Map<any, unknown>) {
@@ -177,6 +207,7 @@ export class PanelMenuManager {
     for (const { manager } of this._menus.values())
       manager.cleanup();
     this._menus.clear();
+    this._unmarkAll();
 
     this._settings.set_strv('detected-extra-menus', []);
   }
