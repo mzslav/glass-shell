@@ -5,6 +5,9 @@
 // "wallpaper"); GNOME then shows the light one in Light style and the dark one
 // in Dark style. A single NAME.EXT is used for both. An empty setting leaves
 // the wallpaper alone.
+//
+// "wallpaper-light" and "wallpaper-dark" are paths of single pictures, from
+// anywhere, that replace that side of the pair.
 
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
@@ -51,7 +54,8 @@ export class Wallpapers {
   }
 
   setup() {
-    this._ids.push(this._settings.connect('changed::wallpaper', () => this._apply(true)));
+    for (const key of ['wallpaper', 'wallpaper-light', 'wallpaper-dark'])
+      this._ids.push(this._settings.connect(`changed::${key}`, () => this._apply(true)));
     try {
       this._monitor = Gio.File.new_for_path(this._dir).monitor_directory(Gio.FileMonitorFlags.NONE, null);
       this._monitor.connect('changed', (_m, _f, _o, event) => {
@@ -79,16 +83,22 @@ export class Wallpapers {
   _apply(force) {
     if (!force && !this._ours()) return;
     const name = this._settings.get_string('wallpaper');
-    if (!name) return;
-    const pair = findWallpapers(this._dir).get(name);
-    if (!pair) return;
-    const light = Gio.File.new_for_path(pair.light).get_uri();
-    const dark = Gio.File.new_for_path(pair.dark).get_uri();
-    if (this._background.get_string('picture-uri') !== light)
-      this._background.set_string('picture-uri', light);
-    if (this._background.get_string('picture-uri-dark') !== dark)
-      this._background.set_string('picture-uri-dark', dark);
-    this._settings.set_string('wallpaper-applied', `${light}|${dark}`);
+    const pair = name ? findWallpapers(this._dir).get(name) : undefined;
+    let written = false;
+    for (const [style, key] of [['light', 'picture-uri'], ['dark', 'picture-uri-dark']]) {
+      // A side with neither its own picture nor a pair keeps what it has.
+      const own = this._settings.get_string(`wallpaper-${style}`);
+      const path = own && GLib.file_test(own, GLib.FileTest.IS_REGULAR) ? own : pair?.[style];
+      if (!path) continue;
+      const uri = Gio.File.new_for_path(path).get_uri();
+      if (this._background.get_string(key) !== uri)
+        this._background.set_string(key, uri);
+      written = true;
+    }
+    if (written) {
+      this._settings.set_string('wallpaper-applied',
+        `${this._background.get_string('picture-uri')}|${this._background.get_string('picture-uri-dark')}`);
+    }
   }
 
   cleanup() {

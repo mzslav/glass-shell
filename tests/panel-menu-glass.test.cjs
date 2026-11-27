@@ -181,8 +181,20 @@ function panelFixture() {
     get_boolean(k) { return this.values[k] ?? false; },
     get_strv(k) { return [...(this.values[k] ?? [])]; },
     set_strv(k, v) { this.values[k] = [...v]; },
+    get_string(k) { return this.values[k] ?? 'dark'; },
   });
-  class Popup { actor = {}; box = {}; }
+  class Popup {
+    classes = new Set();
+    actor = {
+      add_style_class_name: name => this.classes.add(name),
+      remove_style_class_name: name => this.classes.delete(name),
+    };
+    box = {};
+  }
+  const St = {
+    Settings: { get: () => ({ color_scheme: 0 }) },
+    SystemColorScheme: { PREFER_DARK: 1 },
+  };
   const built = [];
   class Manager {
     constructor(_p, _s, _l, _b, _own, enableKey, prefix, label) {
@@ -197,7 +209,7 @@ function panelFixture() {
     _leftBox: new Signals(), _centerBox: new Signals(), _rightBox: new Signals() };
   const C = loadClass('panelMenuManager.js', 'PanelMenuManager', {
     Main: { panel, extensionManager: new Signals() },
-    PopupMenu: { PopupMenu: Popup }, GLib, UIManager: Manager,
+    PopupMenu: { PopupMenu: Popup }, GLib, St, UIManager: Manager,
   });
   const manager = new C('', settings, { log() { } });
   const add = name => {
@@ -210,6 +222,20 @@ function panelFixture() {
   return { manager, settings, built, add,
     flush() { for (const [id, fn] of [...pending]) { pending.delete(id); fn(); } } };
 }
+
+test('a menu without glass gets the solid fill until its glass returns or cleanup', () => {
+  const f = panelFixture();
+  const { menu } = f.add('tray'); f.flush();
+  assert.deepEqual([...menu.classes], []);
+  f.settings.values['disabled-extra-menus'] = ['tray'];
+  f.settings.emit('changed::disabled-extra-menus'); f.flush();
+  assert.deepEqual([...menu.classes], ['glass-shell-menu-solid']);
+  f.settings.values['shell-style'] = 'follow';
+  f.settings.emit('changed::shell-style'); f.flush();
+  assert.ok(menu.classes.has('glass-shell-menu-solid-light'));
+  f.manager.cleanup();
+  assert.deepEqual([...menu.classes], []);
+});
 
 test('each detected menu gets the panel namespace and its own diagnostic label', () => {
   const f = panelFixture();

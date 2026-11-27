@@ -45,6 +45,16 @@
       <summary>Wallpaper pair</summary>
       <description>NAME of a NAME-light / NAME-dark picture pair in the extension's wallpapers/ folder. Empty leaves the wallpaper alone.</description>
     </key>
+    <key name="wallpaper-light" type="s">
+      <default>''</default>
+      <summary>Picture for Light style</summary>
+      <description>Path of a picture used in Light style. Overrides the light one of the wallpaper pair. Empty uses the pair.</description>
+    </key>
+    <key name="wallpaper-dark" type="s">
+      <default>''</default>
+      <summary>Picture for Dark style</summary>
+      <description>Path of a picture used in Dark style. Overrides the dark one of the wallpaper pair. Empty uses the pair.</description>
+    </key>
     <key name="tidy-panel" type="b">
       <default>true</default>
       <summary>Centre top bar text</summary>

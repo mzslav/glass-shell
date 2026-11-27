@@ -22,6 +22,7 @@ class Settings extends Signals {
   get_boolean(k) { return this.values[k] ?? false; }
   get_strv(k) { return [...this.values[k]]; }
   get_int() { return 10; }
+  get_string() { return 'dark'; }
   get_double() { return 0.1; }
   set_strv(k, value) { this.values[k] = [...value]; this.emit(`changed::${k}`); }
   set(k, value) { this.values[k] = value; this.emit(`changed::${k}`); }
@@ -35,7 +36,8 @@ function scheduler() {
 }
 function panelFixture() {
   const clock = scheduler(); const settings = new Settings(); const instances = [];
-  class Popup { actor = {}; box = {}; }
+  class Popup { actor = { add_style_class_name() {}, remove_style_class_name() {} }; box = {}; }
+  const St = { Settings: { get: () => ({}) }, SystemColorScheme: {} };
   class Manager {
     constructor(_p, _s, _l, target) { this.menu = target.menu; this.cleaned = 0; instances.push(this); }
     setup() { if (this.menu.fail) throw Error('partial setup'); }
@@ -45,7 +47,7 @@ function panelFixture() {
     _leftBox: new Signals(), _centerBox: new Signals(), _rightBox: new Signals() };
   const Main = { panel, extensionManager: new Signals() };
   const C = loadClass('panelMenuManager.js', 'PanelMenuManager', {
-    Main, PopupMenu: { PopupMenu: Popup }, GLib: clock.GLib, UIManager: Manager });
+    Main, PopupMenu: { PopupMenu: Popup }, GLib: clock.GLib, St, UIManager: Manager });
   const manager = new C('', settings, { log() {} });
   const add = (name, menu = new Popup()) => {
     const button = Object.assign(new Signals(), { menu, attached: true });

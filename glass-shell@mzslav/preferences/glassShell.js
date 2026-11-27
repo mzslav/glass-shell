@@ -11,6 +11,50 @@ const EXTENSION_DIR = GLib.path_get_dirname(
   GLib.path_get_dirname(GLib.filename_from_uri(import.meta.url)[0]));
 const WALLPAPER_DIR = `${EXTENSION_DIR}/wallpapers`;
 
+// A row that picks any picture file for one style, with a button to go back to the pair.
+function addPicture(group, controls, title, key) {
+  const settings = controls.settings;
+  const row = new Adw.ActionRow({ title, subtitle_lines: 1 });
+  const choose = new Gtk.Button({ label: 'Choose…', valign: Gtk.Align.CENTER });
+  const clear = new Gtk.Button({
+    icon_name: 'edit-clear-symbolic', tooltip_text: 'Use the pair above', valign: Gtk.Align.CENTER,
+  });
+  row.add_suffix(choose);
+  row.add_suffix(clear);
+  group.add(row);
+
+  choose.connect('clicked', () => {
+    const filter = new Gtk.FileFilter({ name: 'Pictures' });
+    for (const suffix of ['jpg', 'jpeg', 'png', 'webp', 'jxl'])
+      filter.add_suffix(suffix);
+    const filters = new Gio.ListStore({ item_type: Gtk.FileFilter.$gtype });
+    filters.append(filter);
+    const dialog = new Gtk.FileDialog({ title, filters });
+    const current = settings.get_string(key);
+    dialog.initial_folder = Gio.File.new_for_path(
+      current ? GLib.path_get_dirname(current) : WALLPAPER_DIR);
+    dialog.open(row.get_root(), null, (source, result) => {
+      let file;
+      try {
+        file = source.open_finish(result);
+      } catch (e) {
+        return; // dismissed
+      }
+      const path = file.get_path();
+      if (path) settings.set_string(key, path);
+    });
+  });
+  clear.connect('clicked', () => settings.reset(key));
+
+  const refresh = () => {
+    const path = settings.get_string(key);
+    row.subtitle = path ? GLib.markup_escape_text(path, -1) : 'From the pair above';
+    clear.sensitive = !!path;
+  };
+  controls.watch([key], refresh);
+  refresh();
+}
+
 export function addGlassShell(page, controls) {
   const settings = controls.settings;
   const group = controls.group(page, 'Glass Shell', 'Size, dock, light / dark style and wallpapers');
@@ -56,12 +100,10 @@ export function addGlassShell(page, controls) {
   controls.toggle(group, 'Centre top bar text', 'tidy-panel', 'E.g. the Docker container counter');
 
   // Wallpaper pairs from wallpapers/, rebuilt when the folder changes.
-  const pairs = [...findWallpapers(WALLPAPER_DIR).keys()].sort();
-  const names = ['', ...pairs];
+  let names = [''];
   const row = new Adw.ComboRow({
     title: 'Wallpaper',
     subtitle: 'NAME-light / NAME-dark pictures in the wallpapers folder',
-    model: Gtk.StringList.new(['Leave as it is', ...pairs]),
   });
   group.add(row);
   let syncing = false;
@@ -71,11 +113,28 @@ export function addGlassShell(page, controls) {
     row.selected = index < 0 ? 0 : index;
     syncing = false;
   };
+  const rebuild = () => {
+    syncing = true;
+    const pairs = [...findWallpapers(WALLPAPER_DIR).keys()].sort();
+    names = ['', ...pairs];
+    row.model = Gtk.StringList.new(['Leave as it is', ...pairs]);
+    refresh();
+  };
   row.connect('notify::selected', () => {
-    if (!syncing) settings.set_string('wallpaper', names[row.selected] ?? '');
+    if (syncing) return;
+    // A pair picked here replaces both single pictures below.
+    settings.reset('wallpaper-light');
+    settings.reset('wallpaper-dark');
+    settings.set_string('wallpaper', names[row.selected] ?? '');
   });
   controls.watch(['wallpaper'], refresh);
-  refresh();
+  rebuild();
+  // Kept on the row, so the monitor lives as long as the window does.
+  row._folderMonitor = Gio.File.new_for_path(WALLPAPER_DIR).monitor_directory(Gio.FileMonitorFlags.NONE, null);
+  row._folderMonitor.connect('changed', rebuild);
+
+  addPicture(group, controls, 'Light style picture', 'wallpaper-light');
+  addPicture(group, controls, 'Dark style picture', 'wallpaper-dark');
 
   const open = new Gtk.Button({ label: 'Open folder', valign: Gtk.Align.CENTER });
   open.connect('clicked', () => {
